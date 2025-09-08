@@ -1,0 +1,17 @@
+{
+  "name": "timing-wheel-ts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A learning project: implement a timing wheel scheduler in TypeScript with tests.",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "echo \"(optional) add eslint later\""
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4",
+    "vitest": "^2.0.5"
+  }
+}
