@@ -213,3 +213,83 @@ describe('TimingWheel', () => {
     vi.advanceTimersByTime(1000);
   });
 });
+
+// 追加：更严格但“绝对正确”的用例，用于暴露隐藏问题
+describe('TimingWheel - additional correctness', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('cancel is idempotent and returns false for unknown or already-removed ids', () => {
+    const tw = new TimingWheel({
+      tickMs: 50,
+      wheelSize: 8,
+      execute: () => {},
+    });
+    tw.start();
+
+    // unknown id should be harmless and return false
+    expect(tw.cancel('non-existent-id')).toBe(false);
+
+    // cancel twice => second time returns false
+    const id = tw.schedule(100);
+    expect(tw.cancel(id)).toBe(true);
+    expect(tw.cancel(id)).toBe(false);
+
+    // after it has executed, cancel should also return false
+    const id2 = tw.schedule(50);
+    vi.advanceTimersByTime(50 + 50);
+    expect(tw.cancel(id2)).toBe(false);
+  });
+
+  it('scheduleEvery with startInMs<=0 fires on next tick (not after a full rotation)', () => {
+    const tickMs = 100;
+    const wheelSize = 8;
+
+    const stamps: number[] = [];
+    const tw = new TimingWheel({
+      tickMs,
+      wheelSize,
+      execute: () => stamps.push(Date.now()),
+    });
+
+    tw.start();
+    const start = Date.now();
+    tw.scheduleEvery(200, { startInMs: 0, maxRuns: 1 });
+
+    // should fire on the very next tick, not after a whole wheel rotation
+    vi.advanceTimersByTime(tickMs);
+    expect(stamps.length).toBe(1);
+    const drift = Math.abs(stamps[0] - (start + tickMs));
+    expect(drift).toBeLessThanOrEqual(tickMs);
+  });
+
+  it('periodic does not produce extra ghost executions from previous slots', () => {
+    const tickMs = 100;
+    const wheelSize = 4; // short wheel to expose ghosts after one full turn
+
+    let count = 0;
+    const tw = new TimingWheel({
+      tickMs,
+      wheelSize,
+      execute: () => {
+        count += 1;
+      },
+    });
+
+    tw.start();
+    tw.scheduleEvery(100, { maxRuns: 2 });
+
+    // two expected runs
+    vi.advanceTimersByTime(100 + tickMs);
+    vi.advanceTimersByTime(100 + tickMs);
+    expect(count).toBe(2);
+
+    // advance beyond one full wheel turn to catch any ghost re-fire from the old slot
+    vi.advanceTimersByTime(wheelSize * tickMs + tickMs);
+    expect(count).toBe(2);
+  });
+});
