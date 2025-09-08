@@ -65,13 +65,13 @@ export class TimingWheel {
 
   start(): void {
     if (this.timer) return;
-    // TODO: implement ticking logic
     // Hints:
     // - use setInterval with this.tickMs
     // - on each tick, advance currentIndex and process the bucket:
     //   - if task.rounds > 0 => task.rounds-- and keep in slot
     //   - else => execute and remove; for periodic tasks, reschedule
-    throw new Error('Not implemented: start()');
+    this.currentIndex = 0;
+    this.timer = setInterval(() => this.onTick(), this.tickMs);
   }
 
   stop(): void {
@@ -88,9 +88,26 @@ export class TimingWheel {
     // - add to this.tasks map
     // - return id
     // edge cases: delayMs <= 0 => run on next tick
-    void opts;
-    void delayMs;
-    throw new Error('Not implemented: schedule()');
+
+    const ticks = delayMs <= 0 ? 1 : Math.ceil(delayMs / this.tickMs);
+    const targetIdx = (ticks + this.currentIndex) % this.wheelSize;
+    const rounds = Math.floor(ticks / this.wheelSize);
+
+    const task: OneShotTask = {
+      id: opts?.id ?? randomUUID(), 
+      scheduledAtMs: this.now() + delayMs,
+      dueTimeMs: this.now() + ticks * this.tickMs,
+      rounds,
+      
+      kind: 'one-shot',
+    };
+
+    this.slots[targetIdx].set(task.id, task);
+    this.tasks.set(task.id, {
+      slot: targetIdx,
+      task
+    });
+    return task.id;
   }
 
   scheduleAt(timestampMs: number, opts?: { id?: string }): TaskId {
@@ -108,27 +125,80 @@ export class TimingWheel {
     // - remainingRuns = maxRuns ?? 'infinite'
     // - create PeriodicTask and put into target slot with computed rounds
     // - add to this.tasks map
-    void intervalMs;
-    void opts;
-    throw new Error('Not implemented: scheduleEvery()');
+
+    if (intervalMs <= 0) throw new Error("intervalMs should be positive!");
+
+    const delay = opts?.startInMs ?? intervalMs;
+    const ticks = Math.ceil(delay / this.tickMs);
+    const targetIdx = (ticks + this.currentIndex) % this.wheelSize;
+    const rounds = Math.floor(ticks / this.wheelSize);
+
+    const task: PeriodicTask = {
+      id: opts?.id ?? randomUUID(),
+      scheduledAtMs: this.now() + intervalMs,
+      dueTimeMs: this.now() + ticks * this.tickMs,
+      rounds,
+
+      kind: 'periodic',
+      intervalMs,
+      remainingRuns: opts?.maxRuns ?? 'infinite',
+    };
+    this.slots[targetIdx].set(task.id, task);
+    this.tasks.set(task.id, {
+      slot: targetIdx,
+      task
+    });
+    return task.id;
   }
 
   cancel(id: TaskId): boolean {
     // TODO:
     // - lookup in this.tasks; mark canceled and remove from bucket/map
-    void id;
-    throw new Error('Not implemented: cancel()');
+
+    const {slot, task} = this.tasks.get(id)!;
+    task.canceled = true;
+    this.slots[slot].delete(id);
+    this.tasks.delete(id);
+
+    return true;
   }
 
   size(): number {
     // TODO:
     // - return total count of pending tasks (including periodic next runs)
     //   A simple approach: return this.tasks.size
-    throw new Error('Not implemented: size()');
+
+    return this.tasks.size;
   }
 
   // ===== Helper suggestions (non-mandatory) =====
   // private placeTask(task: Task): void { ... }
   // private computePlacement(delayMs: number): { index: number; rounds: number; dueTimeMs: number } { ... }
-  // private onTick(): void { ... }
+  private onTick(): void {
+    this.currentIndex = (this.currentIndex + 1) % this.wheelSize;
+    const slot = this.slots[this.currentIndex];
+    console.warn({idx: this.currentIndex, slot});
+    for (const [, task] of slot) {
+      if (task.rounds > 0) task.rounds --;
+      else {
+        if (task.kind === 'one-shot') {
+          this.executeCb(task.id);
+          slot.delete(task.id);
+          this.tasks.delete(task.id);
+        } else { // periodic  
+          this.executeCb(task.id);
+          if (task.remainingRuns === 'infinite' || task.remainingRuns - 1 > 0) {
+            this.scheduleEvery(task.intervalMs, {
+              id: task.id,
+              maxRuns: task.remainingRuns !== 'infinite' ? task.remainingRuns - 1 : undefined
+            });
+          } else {
+            slot.delete(task.id);
+            this.tasks.delete(task.id);
+          }
+
+        }
+      }
+    }
+  }
 }

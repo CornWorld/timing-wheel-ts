@@ -11,6 +11,7 @@
     "lint": "echo \"(optional) add eslint later\""
   },
   "devDependencies": {
+    "@types/node": "^24.3.1",
     "typescript": "^5.5.4",
     "vitest": "^2.0.5"
   }
