@@ -129,7 +129,7 @@ export class TimingWheel {
     if (intervalMs <= 0) throw new Error("intervalMs should be positive!");
 
     const delay = opts?.startInMs ?? intervalMs;
-    const ticks = Math.ceil(delay / this.tickMs);
+    const ticks = delay <= 0 ? 1 : Math.ceil(delay / this.tickMs);
     const targetIdx = (ticks + this.currentIndex) % this.wheelSize;
     const rounds = Math.floor(ticks / this.wheelSize);
 
@@ -152,8 +152,8 @@ export class TimingWheel {
   }
 
   cancel(id: TaskId): boolean {
-    // TODO:
     // - lookup in this.tasks; mark canceled and remove from bucket/map
+    if (!this.tasks.has(id)) return false;
 
     const {slot, task} = this.tasks.get(id)!;
     task.canceled = true;
@@ -181,22 +181,18 @@ export class TimingWheel {
     for (const [, task] of slot) {
       if (task.rounds > 0) task.rounds --;
       else {
+        this.executeCb(task.id);
+        slot.delete(task.id);
+        this.tasks.delete(task.id);
         if (task.kind === 'one-shot') {
-          this.executeCb(task.id);
-          slot.delete(task.id);
-          this.tasks.delete(task.id);
+          
         } else { // periodic  
-          this.executeCb(task.id);
           if (task.remainingRuns === 'infinite' || task.remainingRuns - 1 > 0) {
             this.scheduleEvery(task.intervalMs, {
               id: task.id,
               maxRuns: task.remainingRuns !== 'infinite' ? task.remainingRuns - 1 : undefined
             });
-          } else {
-            slot.delete(task.id);
-            this.tasks.delete(task.id);
           }
-
         }
       }
     }
